@@ -1,0 +1,4 @@
+interface:
+  display_name: "VPS & Static-IP Clash Landing"
+  short_description: "Wire a Linux VPS (sing-box) or static SOCKS5/HTTP IP into Clash Verge Rev with leak protection and kill switch"
+  default_prompt: "Use $vps-clash-landing to probe my VPS or static SOCKS5/HTTP IP, configure Clash Verge Rev relayed landing with DoH/QUIC leak protection and optional Windows kill switch, verify exit IPs, and explain daily usage clearly."

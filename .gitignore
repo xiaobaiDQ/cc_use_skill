@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+deploy_result.json
+clash-out/
+*.bak.*
+*.log
