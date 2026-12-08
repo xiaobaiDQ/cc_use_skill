@@ -134,7 +134,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/manage_windows_kills
 ## 五、用户常见问题速查（FAQ）
 
 1. **没开 Clash / 重启电脑后会漏 IP 吗？影响平时上网吗？**
-   - Windows 防火墙规则与 Clash TUN 开关重启后均持久化保留。没开 Clash 时，国内上网与局域网完全正常，但发往 Claude 官方 IP 段（`160.79.104.0/23`、`2607:6bc0::/48`）的流量会被物理网卡防火墙直接阻断，不会暴露本机 IP。
+   - Windows 防火墙规则与 Clash TUN 开关重启后均持久化保留。没开 Clash 时，国内上网与局域网完全正常，但发往 Claude 官方 IP 段（`160.79.104.0/21`、`2607:6bc0::/32`）的流量会被物理网卡防火墙直接阻断，不会暴露本机 IP。
    - 注意：不要在关闭 Clash 时开启其他 VPN 客户端（如 `iKuuuVPN` 等）访问 Claude；改插网线等新物理网卡后请重新执行一次 Kill Switch。
 2. **订阅到期换新机场，或在主分组切换其他地区节点会影响 Claude 吗？**
    - 不会。规则写在全局扩展脚本 `Script.js` 中，换新订阅会自动继承；只要保持 **规则（Rule）模式**（不要切到 `Global`），主分组切任何国家节点都不会影响 `🤖 Claude`。

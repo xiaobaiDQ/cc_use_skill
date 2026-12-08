@@ -77,7 +77,7 @@ After `--apply-verge-script`, remind the user to:
 
 ### 4. Optional: Windows Physical-Adapter Kill Switch
 
-Blocks target CIDRs (`160.79.104.0/23`, `2607:6bc0::/48` by default) on active physical adapters (`WLAN`, `Ethernet`, etc.) while excluding `Mihomo` / `Meta Tunnel` and virtual adapters (`Hyper-V` / `vEthernet (WSL)`, `VMware`, `VirtualBox`) and keeping firewall defaults set to `Allow`:
+Blocks target CIDRs (`160.79.104.0/21`, `2607:6bc0::/32` by default) on active physical adapters (`WLAN`, `Ethernet`, etc.) while excluding `Mihomo` / `Meta Tunnel` and virtual adapters (`Hyper-V` / `vEthernet (WSL)`, `VMware`, `VirtualBox`) and keeping firewall defaults set to `Allow`:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/manage_windows_killswitch.ps1 -Action Enable -GenerateBatchDir <OUT_DIR>
@@ -98,7 +98,7 @@ python scripts/clash_verge_setup.py verify --expected-ip <LANDING_IP> --node-pre
 
 After Step 5 passes (and Kill Switch `-Action Status` is verified if enabled), ALWAYS deliver a concise, plain-language summary covering the 6 questions users care most about:
 
-1. **隔离与拦截明细**：明确展示 Windows 防火墙物理网卡拦截的具体专用 IP 段（如 `160.79.104.0/23`、`2607:6bc0::/48` 及绑定网卡名称）和 Clash 置顶锁定的域名/IP 规则清单。
+1. **隔离与拦截明细**：明确展示 Windows 防火墙物理网卡拦截的具体专用 IP 段（如 `160.79.104.0/21`、`2607:6bc0::/32` 及绑定网卡名称）和 Clash 置顶锁定的域名/关键词/GEOSITE/IP/ASN 规则清单（含 `IP-ASN,399358`）。
 2. **双段链路与节点说明**：讲清「第一跳 `✈️ 前置中转`（机场节点，是否选 IEPL 仅决定速度/稳定性）➔ 第二跳落地节点（你的独享/静态 IP，决定目标服务看到的真实出口身份）」；若存在直连备选节点且测速显示 `Error`，说明原因并明确保持选中 `(中转落地)` 即可。
 3. **不开 Clash / 关机重启 / 断网时的行为表**：
    - 明确 Windows 防火墙规则与 Clash TUN 开关均已落盘持久化，重启电脑依然生效。

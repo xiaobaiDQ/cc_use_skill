@@ -15,22 +15,54 @@ import urllib.parse
 import yaml
 
 CLAUDE_PRESET_DOMAINS = [
+    # Core Claude / Anthropic & MCP domains
     "claude.ai",
     "claude.com",
     "anthropic.com",
     "claudeusercontent.com",
     "clau.de",
+    "claudemcpclient.com",
+    "claudemcpcontent.com",
+    # CDN, Auth & Blog
+    "anthropic.com.cdn.cloudflare.net",
+    "servd-anthropic-website.b-cdn.net",
+    "anthropic.auth0.com",
+    "anthropic-com.ghost.io",
+    # KYC verification
+    "withpersona.com",
+    "frompersona.com",
+    "maps.googleapis.com",
+    # Challenge, Telemetry, Anti-fraud & Billing
     "challenges.cloudflare.com",
     "statsigapi.net",
     "statsig.com",
     "sentry.io",
+    "browser-intake-us5-datadoghq.com",
     "stripe.com",
     "stripe.network",
+    # Support / Analytics widgets
+    "intercom.io",
+    "intercomcdn.com",
+    "cdn.usefathom.com",
+]
+
+CLAUDE_PRESET_KEYWORDS = [
+    "datadog",
+    "sentry",
+    "sift",
+]
+
+CLAUDE_PRESET_GEOSITES = [
+    "category-ntp",
 ]
 
 CLAUDE_PRESET_CIDRS = [
-    ("IP-CIDR", "160.79.104.0/23"),
-    ("IP-CIDR6", "2607:6bc0::/48"),
+    ("IP-CIDR", "160.79.104.0/21"),
+    ("IP-CIDR6", "2607:6bc0::/32"),
+]
+
+CLAUDE_PRESET_ASNS = [
+    "399358",
 ]
 
 
@@ -432,8 +464,14 @@ def generate_verge_js(
         top_rules.append(f"DOMAIN-SUFFIX,{d},{lock_group}")
 
     if preset == "claude":
+        for kw in CLAUDE_PRESET_KEYWORDS:
+            top_rules.append(f"DOMAIN-KEYWORD,{kw},{lock_group}")
+        for gs in CLAUDE_PRESET_GEOSITES:
+            top_rules.append(f"GEOSITE,{gs},{lock_group}")
         for rtype, cidr in CLAUDE_PRESET_CIDRS:
             top_rules.append(f"{rtype},{cidr},{lock_group},no-resolve")
+        for asn in CLAUDE_PRESET_ASNS:
+            top_rules.append(f"IP-ASN,{asn},{lock_group},no-resolve")
 
     for raw_cidr in extra_cidrs:
         net = ipaddress.ip_network(raw_cidr, strict=False)

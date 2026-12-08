@@ -4,8 +4,8 @@ param(
     [string]$Action,
 
     [string]$RulePrefix = "Block-Target-Without-Clash",
-    [string[]]$IPv4Cidrs = @("160.79.104.0/23"),
-    [string[]]$IPv6Cidrs = @("2607:6bc0::/48"),
+    [string[]]$IPv4Cidrs = @("160.79.104.0/21"),
+    [string[]]$IPv6Cidrs = @("2607:6bc0::/32"),
     [switch]$NoPause,
     [string]$LogFile = "",
     [string]$GenerateBatchDir = ""
