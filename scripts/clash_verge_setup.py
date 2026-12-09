@@ -1,6 +1,7 @@
 """Configure Clash Verge Rev (Mihomo) for VPS or static SOCKS5/HTTP relay landing, leak protection, and verification."""
 
 import argparse
+import base64
 import datetime
 import ipaddress
 import json
@@ -777,10 +778,27 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 "Exit IP is still strictly locked, but picking an IEPL node improves latency/stability."
             )
 
+    if "GLOBAL" in proxies:
+        g_now = proxies["GLOBAL"].get("now", "")
+        print(f"GLOBAL -> now={g_now}")
+        if args.lock_global and not (g_now.startswith(args.node_prefix) or g_now == args.lock_group):
+            g_all = proxies["GLOBAL"].get("all", [])
+            target = next((x for x in g_all if x.startswith(args.node_prefix)), None) or (
+                args.lock_group if args.lock_group in g_all else None
+            )
+            if target:
+                st_g, _ = pipe_request(pipe, "PUT", "/proxies/GLOBAL", secret, {"name": target})
+                print(f"[OK] Auto-locked GLOBAL -> {target} ({st_g})")
+        elif not (g_now.startswith(args.node_prefix) or g_now == args.lock_group):
+            print(
+                f"[WARN] GLOBAL selector currently points to '{g_now}' (not your landing node). "
+                "Run 'clash_verge_setup.py lock-global' to prevent accidental Global-mode leaks."
+            )
+
     _, rules_body = pipe_request(pipe, "GET", "/rules", secret)
     rules = json.loads(rules_body).get("rules", [])
-    top_locked = [r for r in rules[:20] if r.get("proxy") == args.lock_group]
-    print(f"Top rules loaded: total={len(rules)}, top-20 targeting '{args.lock_group}'={len(top_locked)}")
+    top_locked = [r for r in rules[:40] if r.get("proxy") == args.lock_group]
+    print(f"Top rules loaded: total={len(rules)}, top-40 targeting '{args.lock_group}'={len(top_locked)}")
 
     for name, info in proxies.items():
         if name.startswith(args.node_prefix) and not info.get("all"):
@@ -807,8 +825,130 @@ def cmd_verify(args: argparse.Namespace) -> int:
         if f"ip={args.expected_ip}" not in proc.stdout:
             raise RuntimeError(f"Expected ip={args.expected_ip} from {url}, got:\n{proc.stdout}")
 
+    if args.check_geoip:
+        geo_proc = subprocess.run(
+            ["curl.exe", "-s", "--max-time", "8", f"https://ipinfo.io/{args.expected_ip}/json"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        try:
+            ginfo = json.loads(geo_proc.stdout)
+            print(
+                f"GeoIP ({args.expected_ip}): {ginfo.get('city')}, {ginfo.get('region')}, {ginfo.get('country')} | "
+                f"Org={ginfo.get('org')} | TZ={ginfo.get('timezone')}"
+            )
+        except Exception:
+            print("[NOTE] GeoIP lookup skipped/unavailable.")
+
     check_windows_adapters_and_persistence(verge_dir)
     print(f"[OK] Exit IP strictly verified across {len(trace_urls)} endpoint(s): {args.expected_ip}")
+    return 0
+
+
+def cmd_lock_global(args: argparse.Namespace) -> int:
+    """Point Clash GLOBAL selector to the landing node to prevent accidental Global-mode leaks."""
+    verge_dir = args.verge_dir or default_verge_dir()
+    secret = args.secret or read_pipe_secret(verge_dir)
+    pipe = resolve_pipe_path(args.pipe, verge_dir)
+
+    _, bd = pipe_request(pipe, "GET", "/proxies/GLOBAL", secret)
+    g = json.loads(bd)
+    all_items = g.get("all", [])
+    target = next((x for x in all_items if x.startswith(args.node_prefix)), None) or (
+        args.lock_group if args.lock_group in all_items else None
+    )
+    if not target:
+        raise RuntimeError(
+            f"No node starting with '{args.node_prefix}' or group '{args.lock_group}' found in GLOBAL.all."
+        )
+    st, r = pipe_request(pipe, "PUT", "/proxies/GLOBAL", secret, {"name": target})
+    print(f"[OK] PUT /proxies/GLOBAL -> {target}: {st} {r.strip()}")
+    _, bd2 = pipe_request(pipe, "GET", "/proxies/GLOBAL", secret)
+    print(f"[OK] GLOBAL now={json.loads(bd2).get('now')}")
+    return 0
+
+
+def cmd_claude_hygiene(args: argparse.Namespace) -> int:
+    """Audit ~/.claude for leftover relay/proxy env vars or old credentials, and optionally opt out of telemetry."""
+    home = os.path.expanduser("~")
+    claude_dir = os.path.join(home, ".claude")
+    settings_path = os.path.join(claude_dir, "settings.json")
+    claude_json_path = os.path.join(home, ".claude.json")
+    cred_path = os.path.join(claude_dir, ".credentials.json")
+
+    print(f"~/.claude exists: {os.path.isdir(claude_dir)}")
+    print(f"~/.claude/.credentials.json exists: {os.path.exists(cred_path)}")
+
+    if os.path.exists(claude_json_path):
+        try:
+            with open(claude_json_path, "r", encoding="utf-8") as f:
+                cj = json.load(f)
+            has_oauth = bool(cj.get("oauthAccount"))
+            email = (cj.get("oauthAccount") or {}).get("emailAddress", "NONE")
+            print(f"~/.claude.json: has_oauthAccount={has_oauth}, email={email}")
+        except Exception as exc:
+            print(f"[WARN] Could not parse {claude_json_path}: {exc}")
+
+    settings = {}
+    if os.path.exists(settings_path):
+        with open(settings_path, "r", encoding="utf-8") as f:
+            settings = json.load(f)
+        env_map = settings.get("env") or {}
+        print(f"~/.claude/settings.json env keys: {list(env_map.keys())}")
+        for risky_key in ("ANTHROPIC_BASE_URL", "HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
+            if env_map.get(risky_key):
+                print(
+                    f"[WARN] {risky_key} is set in settings.json; verify it does not bypass Clash TUN "
+                    "or route to an unwanted relay."
+                )
+
+    if args.apply_privacy:
+        os.makedirs(claude_dir, exist_ok=True)
+        if os.path.exists(settings_path):
+            ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+            bak = f"{settings_path}.bak.{ts}"
+            shutil.copy2(settings_path, bak)
+            print(f"[OK] Backed up settings.json -> {bak}")
+        env_map = settings.setdefault("env", {})
+        env_map["DISABLE_TELEMETRY"] = "1"
+        env_map["DISABLE_ERROR_REPORTING"] = "1"
+        with open(settings_path, "w", encoding="utf-8") as f:
+            json.dump(settings, f, indent=2, ensure_ascii=False)
+            f.write("\n")
+        print(f"[OK] Applied DISABLE_TELEMETRY=1 and DISABLE_ERROR_REPORTING=1 in {settings_path}")
+    return 0
+
+
+def cmd_shadowrocket_qr(args: argparse.Namespace) -> int:
+    """Generate Shadowrocket socks:// URI and optional PNG QR code for a static SOCKS5 proxy."""
+    spec_obj = parse_static_proxy_spec(args.static_proxy, "socks5")
+    auth = f"{spec_obj['username']}:{spec_obj['password']}@" if spec_obj.get("username") else ""
+    raw = f"{auth}{spec_obj['host']}:{spec_obj['port']}"
+    b64 = base64.b64encode(raw.encode("utf-8")).decode("ascii")
+    remark = urllib.parse.quote(args.remark, safe="-_.")
+    uri = f"socks://{b64}#{remark}"
+    print(f"Shadowrocket URI:\n{uri}")
+
+    if args.out_png:
+        try:
+            import qrcode
+        except ImportError as exc:
+            raise RuntimeError("Install 'qrcode' and 'Pillow' (pip install qrcode pillow) to export PNG QR codes.") from exc
+        os.makedirs(os.path.dirname(os.path.abspath(args.out_png)), exist_ok=True)
+        qr = qrcode.QRCode(version=None, error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=10, border=4)
+        qr.add_data(uri)
+        qr.make(fit=True)
+        img = qr.make_image(fill_color="black", back_color="white")
+        img.save(args.out_png)
+        print(f"[OK] Saved Shadowrocket QR PNG -> {args.out_png}")
+
+    print(
+        "\nNext steps on iPhone Shadowrocket:\n"
+        " 1. Scan QR (or paste URI) to import the node.\n"
+        " 2. Tap (i) -> Proxy By (代理通过) -> select a working airport relay node; keep UDP Forwarding OFF.\n"
+        " 3. Select this node on Home, set Global Routing = Proxy (代理) when using Claude, and verify https://claude.ai/cdn-cgi/trace."
+    )
     return 0
 
 
@@ -853,6 +993,8 @@ def main() -> int:
     p_ver.add_argument("--trace-url", default="https://claude.ai/cdn-cgi/trace", help="Primary trace endpoint URL")
     p_ver.add_argument("--extra-trace-url", action="append", default=[], help="Additional trace URL(s) to verify")
     p_ver.add_argument("--check-claude-api", action="store_true", help="Also verify https://api.anthropic.com/cdn-cgi/trace (Claude Code)")
+    p_ver.add_argument("--check-geoip", action="store_true", help="Query ipinfo.io for state/ISP/timezone metadata")
+    p_ver.add_argument("--lock-global", action="store_true", help="Auto-switch GLOBAL selector to landing node if pointing elsewhere")
     p_ver.add_argument("--lock-group", default="🤖 Claude", help="Lock group name to inspect")
     p_ver.add_argument("--relay-group", default="✈️ 前置中转", help="Relay group name to inspect")
     p_ver.add_argument("--node-prefix", default="🇺🇸 VPS", help="Node name prefix for delay checks")
@@ -860,6 +1002,24 @@ def main() -> int:
     p_ver.add_argument("--pipe", default="auto", help="Mihomo named pipe path (default: auto-discover)")
     p_ver.add_argument("--secret", help="Mihomo controller secret")
     p_ver.set_defaults(func=cmd_verify)
+
+    p_glob = sub.add_parser("lock-global", help="Point Clash GLOBAL selector to the landing node as an accidental-Global safety net.")
+    p_glob.add_argument("--node-prefix", default="🇺🇸 US-Static", help="Prefix of the landing node to select in GLOBAL")
+    p_glob.add_argument("--lock-group", default="🤖 Claude", help="Fallback lock group name if present in GLOBAL")
+    p_glob.add_argument("--verge-dir", help="Clash Verge Rev config directory")
+    p_glob.add_argument("--pipe", default="auto", help="Mihomo named pipe path (default: auto-discover)")
+    p_glob.add_argument("--secret", help="Mihomo controller secret")
+    p_glob.set_defaults(func=cmd_lock_global)
+
+    p_hyg = sub.add_parser("claude-hygiene", help="Audit ~/.claude for leftover relay env vars/credentials and optionally disable telemetry.")
+    p_hyg.add_argument("--apply-privacy", action="store_true", help="Set DISABLE_TELEMETRY=1 and DISABLE_ERROR_REPORTING=1 in ~/.claude/settings.json")
+    p_hyg.set_defaults(func=cmd_claude_hygiene)
+
+    p_sr = sub.add_parser("shadowrocket-qr", help="Generate Shadowrocket socks:// URI and optional QR code PNG for iOS.")
+    p_sr.add_argument("--static-proxy", required=True, help="Static SOCKS5 spec: IP:PORT:USER:PASS or socks5://user:pass@host:port")
+    p_sr.add_argument("--remark", default="US-Static-Claude", help="Node remark in Shadowrocket")
+    p_sr.add_argument("--out-png", help="Optional path to save scannable PNG QR code")
+    p_sr.set_defaults(func=cmd_shadowrocket_qr)
 
     args = parser.parse_args()
     return args.func(args)

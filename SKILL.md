@@ -88,29 +88,59 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/manage_windows_kills
 
 ### 5. Verify Live State, Rules, Latency & Real Exit IPs (Web + Claude Code)
 
-Auto-discovers the active Mihomo pipe, verifies top-priority rules, `sniffing: true`, relay selection, node latency, persistence (`verge.yaml`), active adapters, and real exit IP across BOTH `claude.ai` and `api.anthropic.com` (Claude Code):
+Auto-discovers the active Mihomo pipe, verifies top-priority rules (all 31+ Claude preset rules), `sniffing: true`, relay selection, `GLOBAL` safety status, node latency, GeoIP state/timezone, persistence (`verge.yaml`), active adapters, and real exit IP across BOTH `claude.ai` and `api.anthropic.com` (Claude Code):
 
 ```powershell
-python scripts/clash_verge_setup.py verify --expected-ip <LANDING_IP> --node-prefix "🇺🇸 US-Static" --check-claude-api
+python scripts/clash_verge_setup.py verify --expected-ip <LANDING_IP> --node-prefix "🇺🇸 US-Static" --check-claude-api --check-geoip --lock-global
+```
+
+### 5.5. Lock `GLOBAL` Selector as an Accidental-Global Safety Net
+
+Even with physical-NIC firewall rules active, switching Clash to `Global` mode bypasses all 31 top rules and wraps traffic in an encrypted tunnel to `GLOBAL`'s selected airport node (which the physical firewall cannot inspect). Point `GLOBAL` to the landing node (`--lock-global` above or standalone) so normal `Rule` mode keeps other overseas sites on the airport while an accidental switch to `Global` never leaks airport IPs:
+
+```powershell
+python scripts/clash_verge_setup.py lock-global --node-prefix "🇺🇸 US-Static"
+```
+
+### 5.6. Claude Code Hygiene & Telemetry Opt-Out
+
+Audit `~/.claude` and `~/.claude.json` for leftover `ANTHROPIC_BASE_URL` / `HTTP_PROXY` relay vars or old credentials, and optionally set `DISABLE_TELEMETRY=1` + `DISABLE_ERROR_REPORTING=1` in `~/.claude/settings.json` (with timestamped backup):
+
+```powershell
+python scripts/clash_verge_setup.py claude-hygiene --apply-privacy
+```
+
+### 5.7. Optional: iOS Shadowrocket Same-IP Sync (QR Export)
+
+When the user also wants to log into Claude on iPhone using the exact same static SOCKS5 IP, generate a scannable Shadowrocket QR code and guide them through `Proxy By`, turning `UDP Forwarding` OFF, and verifying `https://claude.ai/cdn-cgi/trace` in Safari (see [references/mobile-shadowrocket-and-hardening.md](references/mobile-shadowrocket-and-hardening.md)):
+
+```powershell
+python scripts/clash_verge_setup.py shadowrocket-qr --static-proxy "<IP:PORT:USER:PASS>" --remark "US-Static-Claude" --out-png "<OUT_DIR>\shadowrocket-qr.png"
 ```
 
 ### 6. Mandatory Post-Completion User Briefing (交付后必答说明)
 
-After Step 5 passes (and Kill Switch `-Action Status` is verified if enabled), ALWAYS deliver a concise, plain-language summary covering the 6 questions users care most about:
+After Step 5 passes (and Kill Switch `-Action Status` is verified if enabled), ALWAYS deliver a concise, plain-language summary covering the 8 questions users care most about:
 
-1. **隔离与拦截明细**：明确展示 Windows 防火墙物理网卡拦截的具体专用 IP 段（如 `160.79.104.0/21`、`2607:6bc0::/32` 及绑定网卡名称）和 Clash 置顶锁定的域名/关键词/GEOSITE/IP/ASN 规则清单（含 `IP-ASN,399358`）。
-2. **双段链路与节点说明**：讲清「第一跳 `✈️ 前置中转`（机场节点，是否选 IEPL 仅决定速度/稳定性）➔ 第二跳落地节点（你的独享/静态 IP，决定目标服务看到的真实出口身份）」；若存在直连备选节点且测速显示 `Error`，说明原因并明确保持选中 `(中转落地)` 即可。
-3. **不开 Clash / 关机重启 / 断网时的行为表**：
-   - 明确 Windows 防火墙规则与 Clash TUN 开关均已落盘持久化，重启电脑依然生效。
-   - 没开 Clash 或没开 TUN 时：**普通国内上网与局域网完全正常**，但目标服务（Claude / Claude Code）会被防火墙直接拦截、绝不泄漏本机 IP；中转或静态 IP 断线时也会 Fail-Closed 报错断开，不回落脏 IP。
-   - 明确提醒 2 个前提：**不要在关 Clash 时用其他 VPN（如 `iKuuuVPN`）访问目标服务**；**更换新物理网卡（如改插网线/手机 USB 共享）时需重新运行一次 Kill Switch**。
-4. **换订阅与切换其他分组**：说明全局扩展脚本 `Script.js` 对所有订阅自动生效，订阅到期换新机场或在主分组切其他国家节点都不影响锁定分组；只需保持 **规则（Rule）模式**，不要切到 `Global` 全局模式。
-5. **自助验收方法（网页 + Claude Code + WSL）**：
-   - 浏览器/终端访问 `https://claude.ai/cdn-cgi/trace` 与 `https://api.anthropic.com/cdn-cgi/trace`，确认 `ip=<LANDING_IP>`（或在 Clash「连接」页搜索目标域名查看链路）。
-   - 提醒不要用普通第三方查 IP 网站首页误判（规则模式下它们走默认机场分组）。
+1. **隔离与拦截明细**：明确展示 Windows 防火墙物理网卡拦截的具体专用 IP 段（`160.79.104.0/21`、`2607:6bc0::/32` 及绑定网卡名称）和 Clash 置顶锁定的 31 条规则明细（24 条域名含 MCP/Auth0/KYC/Datadog/Stripe/Intercom + 3 条关键词 `datadog`/`sentry`/`sift` + `GEOSITE,category-ntp` + `/21`、`/32`、`IP-ASN,399358`）。
+2. **双段链路、GeoIP 归属与节点说明**：讲清「第一跳 `✈️ 前置中转`（机场节点，仅决定速度/稳定性）➔ 第二跳落地节点（独享/静态 IP，决定目标服务看到的真实出口身份与州/时区）」；若存在直连备选节点且测速显示 `Error`，说明原因并明确保持选中 `(中转落地)` 即可。
+3. **不开 Clash / 关机重启 / 断网时的行为表与原理**：
+   - 解释防火墙不需要“检测”Clash 进程——它直接在物理网卡拦死明文目标为 `160.79.104.0/21` 的包；Windows 防火墙规则与 `verge.yaml` (`enable_tun_mode`) 均已持久化，重启后无需任何后台脚本即自动生效。
+   - 没开 Clash 或没开 TUN 时：**普通国内上网与局域网完全正常**，但 Claude / Claude Code 会被直接截断、绝不泄漏本机 IP；中转或静态 IP 断线时也会 Fail-Closed 报错断开。
+   - 明确提醒 2 个前提：**不要在关 Clash 时用其他 VPN 访问目标服务**；**更换新物理网卡（如改插网线/手机 USB 共享）时需重新运行一次 Kill Switch**。
+4. **换订阅、切换其他分组与防手滑 `GLOBAL` 保护**：说明全局扩展脚本 `Script.js` 对所有订阅自动生效，订阅到期换新机场或在主分组切其他国家节点都不影响 `🤖 Claude`；在 **规则（Rule）模式**下其他境外网站依然走机场节点、不消耗静态 IP；同时告知已将 `GLOBAL` 指向落地节点防止手滑切全局时漏机场 IP。
+5. **自助验收方法（网页 + Claude Code + WSL + 第三方检测站误区）**：
+   - 浏览器/终端访问 `https://claude.ai/cdn-cgi/trace` 与 `https://api.anthropic.com/cdn-cgi/trace`，确认 `ip=<LANDING_IP>`（并在 Clash「连接」页可查实时链路）。
+   - 提醒不要用第三方 IP 检测站首页误判（规则模式下通用卡片走机场；且页面异步渲染时可能先闪一下中文占位再变英文静态 IP，属前端渲染现象，非 IP 泄漏）。
    - 若检测到本机有 WSL 虚拟网卡，提醒在 WSL 终端内也执行 `curl -s https://api.anthropic.com/cdn-cgi/trace | grep ip=` 复核。
-6. **回滚与维护入口**：标明 `Script.js.bak.*` 备份位置以及 `Enable-KillSwitch.bat` / `Disable-KillSwitch.bat`（或 `-Action Disable`）一键恢复路径。
+6. **客户端使用习惯建议（多浏览器 / Claude Desktop / 指纹浏览器 / Claude Code）**：
+   - 系统级 TUN 下多浏览器共用相同出口，但建议固定 1 个无代理插件、无旧封号 Cookie 的主力浏览器；
+   - 不建议装重型 Claude 桌面端（少一个后台进程）；个人单号通常无需额外付费指纹浏览器；
+   - 说明 Claude Code 仅在主动启动时运行，不会静默自启，并告知是否已配置 `DISABLE_TELEMETRY=1` 与 `DISABLE_ERROR_REPORTING=1`。
+7. **可选移动端同步**：如用户需在 iPhone 上同步登录，提供 `shadowrocket-qr` 二维码引导并强调「代理通过」选机场节点、「UDP 转发」关闭、「后台杀掉 Claude App 再切节点」与礼品卡跨区注意事项。
+8. **回滚与维护入口**：标明 `Script.js.bak.*`、`settings.json.bak.*` 备份位置以及 `Enable-KillSwitch.bat` / `Disable-KillSwitch.bat`（或 `-Action Disable`）一键恢复路径。
 
-## Troubleshooting Reference
+## Troubleshooting & Hardening References
 
-When diagnosing hashed Clash Verge Rev 2.x named pipes, empty SSH banners, `REALITY authentication failed` over relays, SOCKS5 direct `Error`, browser DoH/QUIC bare-IP leaks, third-party VPN conflicts, non-interactive UAC errors, or Claude Code/WSL checks, read [references/pitfalls-and-verification.md](references/pitfalls-and-verification.md).
+- Diagnostics (hashed Clash Verge Rev 2.x pipes, `GLOBAL` leak, third-party checker async flash, Shadowrocket `UDP` / `[Rule]` issues, `ANTHROPIC_BASE_URL` hygiene, SSH/SNI/DoH/UAC): read [references/pitfalls-and-verification.md](references/pitfalls-and-verification.md).
+- Full 31-rule breakdown, defense-in-depth mechanics, client hygiene & iOS Shadowrocket sync guide: read [references/mobile-shadowrocket-and-hardening.md](references/mobile-shadowrocket-and-hardening.md).

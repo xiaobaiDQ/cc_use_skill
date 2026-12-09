@@ -45,3 +45,26 @@
 - **Non-interactive UAC error (`The request is not supported`)**: AI agent terminals often cannot launch `Start-Process -Verb RunAs`. Pass `-GenerateBatchDir <OUT_DIR>` to generate clickable `Enable-KillSwitch.bat` and `Disable-KillSwitch.bat` helpers so the user can trigger standard Windows UAC with a double-click, then verify with `-Action Status`.
 - **Switching physical NICs**: Rules bind to active physical adapters at enable time (e.g., `WLAN`). If the user later switches to wired `Ethernet` or USB tethering, re-run `Enable-KillSwitch.bat` while that adapter is `Up`.
 - **PowerShell 5.1 encoding**: Keep `.ps1` scripts pure ASCII so UTF-8-without-BOM files never break on Chinese/CJK Windows locales.
+
+## 9. Accidental `Global` Mode Leak (`GLOBAL` Pointing to Airport `Auto`)
+- **Symptom**: Switching Clash top mode from `Rule` to `Global` causes Claude traffic to leave via the airport `Auto` node, and the physical-NIC firewall does **not** block it.
+- **Cause**: In `Global` mode, Mihomo bypasses all top rules and forwards traffic encrypted to the airport server selected in `GLOBAL`; the physical-NIC firewall only inspects the outer tunnel destination IP (the airport server), not the encrypted inner destination.
+- **Fix**: Run `python scripts/clash_verge_setup.py lock-global --node-prefix "<NODE_PREFIX>"` (or pass `--lock-global` to `verify`) so `GLOBAL` points to the exact landing node name from `GLOBAL.all` (e.g., `PUT /proxies/GLOBAL` with `{"name": "..."}`, note `GLOBAL.all` contains the landing proxy name, not necessarily the `🤖 Claude` group name).
+
+## 10. Third-Party Checker Async UI Flash & Rule-Mode Mismatch
+- **Symptom**: Opening a third-party "Claude AI IP Risk Checker" shows airport IPs on the general/Cloudflare cards, or briefly flashes Chinese placeholder text on refresh before rendering the English static-IP ISP.
+- **Cause**: Frontend async rendering updates fastest domestic/CDN probes first before the Claude-specific endpoint resolves; general checker cards hit `Default Proxy` in `Rule` mode rather than `🤖 Claude`.
+- **Fix**: Verify directly via `https://claude.ai/cdn-cgi/trace` and `https://api.anthropic.com/cdn-cgi/trace`. If checking the landing IP on a third-party site in `Global` mode, ensure step #9 (`lock-global`) is already applied first, then switch back to `Rule` mode immediately.
+
+## 11. iOS Shadowrocket Chained SOCKS5 Hangs & `[Rule]` Remark Rejection
+- **Symptom**: On iPhone Shadowrocket, editing `[Rule]` with a node remark causes `No Internet Connection`, or chaining SOCKS5 via `Proxy By` passes latency tests yet fails to open Google/Claude, or hits Taiwan/Japan nodes in `Config` routing mode.
+- **Cause**: Shadowrocket `[Rule]` expects `PROXY`/`DIRECT`/`REJECT` or policy group names rather than raw node remarks; chained SOCKS5 with `UDP Forwarding` ON frequently stalls QUIC (`UDP 443`); remote configs may contain policy groups overriding Home selection.
+- **Fix**: Generate QR via `clash_verge_setup.py shadowrocket-qr`, bind a working airport relay in `Proxy By`, turn **UDP Forwarding OFF**, set `Global Routing = Proxy` while using Claude, and verify `https://claude.ai/cdn-cgi/trace` in Safari before opening the Claude App.
+
+## 12. Full Claude / MCP / KYC / Datadog / Sift / NTP / AS399358 Alignment
+- **Cause**: Claude Code and web sessions communicate not only with `claude.ai` and `anthropic.com`, but also MCP domains (`claudemcpclient.com`, `claudemcpcontent.com`), Auth0 (`anthropic.auth0.com`), BunnyCDN/Cloudflare CDN, Persona KYC (`withpersona.com`, `frompersona.com`, `maps.googleapis.com`), Datadog exact root (`browser-intake-us5-datadoghq.com`, hyphenated so `datadoghq.com` suffix misses it), fraud/telemetry keywords (`datadog`, `sentry`, `sift`), `GEOSITE,category-ntp`, `160.79.104.0/21`, `2607:6bc0::/32`, and `IP-ASN,399358`.
+- **Fix**: `clash_verge_setup.py generate --preset claude` injects all 31 top rules (and `manage_windows_killswitch.ps1` blocks `160.79.104.0/21` + `2607:6bc0::/32` on physical adapters by default).
+
+## 13. Claude Code `~/.claude` Credential & Telemetry Hygiene
+- **Symptom**: Uncertainty whether old `ANTHROPIC_BASE_URL` / proxy env vars or telemetry settings remain in `~/.claude/settings.json`.
+- **Fix**: Run `python scripts/clash_verge_setup.py claude-hygiene --apply-privacy` to audit `~/.claude` and `~/.claude.json` (checks `ANTHROPIC_BASE_URL`/`HTTP_PROXY` leftovers without altering `oauthAccount`) and optionally add `DISABLE_TELEMETRY=1` and `DISABLE_ERROR_REPORTING=1`.

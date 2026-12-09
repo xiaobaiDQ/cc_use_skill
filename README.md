@@ -17,12 +17,15 @@
     - `🤖 Claude`（或自定义锁定组）采用 **Fail-Closed** 策略，仅包含你的独享落地节点，绝不混入机场节点或 `DIRECT`；
     - 静态代理模式下默认仅注入 `(中转落地)` 节点，避免内地直连 SOCKS5 显示误导性的红色 `Error`；
     - 自动开启 Mihomo **`sniffer`**（TLS / QUIC 443 + `parse-pure-ip`）并置顶目标域名 + IPv4/IPv6 CIDR 规则，堵死 Chrome/Edge 内置 DoH 与 QUIC 裸 IP 泄漏。
-- **网页版 + Claude Code 全覆盖验收**：
-  - 自动同时校验 `https://claude.ai/cdn-cgi/trace` 与 `https://api.anthropic.com/cdn-cgi/trace` 真实出口 IP、Mihomo 置顶规则、嗅探状态、重启持久化状态及第三方 VPN 冲突网卡。
+- **网页版 + Claude Code + 客户端全覆盖加固与验收**：
+  - 自动同时校验 `https://claude.ai/cdn-cgi/trace` 与 `https://api.anthropic.com/cdn-cgi/trace` 真实出口 IP、31 条全量置顶规则（含 MCP / Auth0 / KYC Persona / Datadog / Sift 反欺诈 / NTP / `160.79.104.0/21` / `2607:6bc0::/32` / `IP-ASN,399358`）、GeoIP 归属地、重启持久化状态及第三方 VPN 冲突网卡。
+  - **防手滑 `GLOBAL` 安全兜底（`lock-global`）**：将 Clash 的 `GLOBAL` 分组预先指向落地节点，正常「规则模式」下其他境外网站依然走机场，万一误点「全局模式」也绝不泄漏机场 IP。
+  - **Claude Code 卫生审计与隐私开关（`claude-hygiene`）**：自动检查 `~/.claude/settings.json` 是否残留第三方中转 `ANTHROPIC_BASE_URL` / 代理变量，支持一键备份并开启 `DISABLE_TELEMETRY=1` 与 `DISABLE_ERROR_REPORTING=1`。
+  - **iOS 小火箭（Shadowrocket）同 IP 扫码同步（`shadowrocket-qr`）**：一键导出带认证的 `socks://` 二维码与 URI，附带手机端「代理通过」中转绑定、关闭 UDP 转发及彻底退出防泄漏规范。
 - **Windows 物理网卡防泄漏 Kill Switch**：
-  - 仅针对活动物理网卡（如 `WLAN` / `Ethernet`）拦截目标 IP 段出站，自动排除 `Mihomo / Meta Tunnel` 以及 `Hyper-V / vEthernet (WSL)` / `VMware` / `VirtualBox` 虚拟网卡，并将防火墙默认入/出站策略显式设为 `Allow`，不影响国内上网、局域网与虚拟机。
+  - 仅针对活动物理网卡（如 `WLAN` / `Ethernet`）拦截目标 IP 段（`160.79.104.0/21`、`2607:6bc0::/32`）出站，自动排除 `Mihomo / Meta Tunnel` 以及 `Hyper-V / vEthernet (WSL)` / `VMware` / `VirtualBox` 虚拟网卡，并将防火墙默认入/出站策略显式设为 `Allow`，不影响国内上网、局域网与虚拟机。
   - 在非交互 Agent 终端无法弹出 UAC 时，自动生成可双击的 `Enable-KillSwitch.bat` / `Disable-KillSwitch.bat`。
-- **完整交付说明规范**：Agent 完成后会主动向用户展示拦截 IP 段明细、重启/断网行为表、换订阅/切分组影响以及自助验证方法。
+- **完整交付说明规范**：Agent 完成后会主动向用户展示 31 条规则与物理网卡拦截明细、GeoIP 归属、重启/断网行为表、换订阅/切分组/`GLOBAL` 防护、客户端习惯及移动端同步方法。
 
 ---
 
@@ -30,16 +33,17 @@
 
 ```text
 vps-clash-landing/
-├── README.md                              # 说明文档与命令行快速上手
-├── SKILL.md                               # Agent 技能入口指令、双模式流程与交付说明规范
+├── README.md                                      # 说明文档与命令行快速上手
+├── SKILL.md                                       # Agent 技能入口指令、双模式流程与交付说明规范
 ├── agents/
-│   └── openai.yaml                        # Codex 等客户端 UI 元数据配置
+│   └── openai.yaml                                # Codex 等客户端 UI 元数据配置
 ├── references/
-│   └── pitfalls-and-verification.md       # 常见踩坑与排错手册（管道/TUN/SNI/DoH/VPN冲突/UAC/WSL）
+│   ├── pitfalls-and-verification.md               # 常见踩坑与排错手册（管道/TUN/GLOBAL/DoH/小火箭/UAC）
+│   └── mobile-shadowrocket-and-hardening.md       # 深度防泄漏加固细节与 iOS 小火箭同 IP 同步指南
 └── scripts/
-    ├── deploy_singbox_vps.py              # 模式 A：VPS 一键部署与健康验收脚本
-    ├── clash_verge_setup.py               # 端点探测 / TUN 排除 / 双模式配置生成 / 出口 IP 全量验收脚本
-    └── manage_windows_killswitch.ps1      # Windows 物理网卡防泄漏开关（Enable/Disable/Status + 一键 bat）
+    ├── deploy_singbox_vps.py                      # 模式 A：VPS 一键部署与健康验收脚本
+    ├── clash_verge_setup.py                       # 探测 / TUN 排除 / 配置生成 / lock-global / claude-hygiene / shadowrocket-qr / 验收
+    └── manage_windows_killswitch.ps1              # Windows 物理网卡防泄漏开关（Enable/Disable/Status + 一键 bat）
 ```
 
 ---
@@ -107,16 +111,31 @@ python scripts/clash_verge_setup.py generate `
 
 > 此时打开 **Clash Verge Rev → 订阅 → 全局扩展脚本 → 点击「保存」重载**，切换到 **规则（Rule）模式** 并开启 **TUN 模式**。
 
-### 第 4 步：在线全量验收（网页版 + Claude Code）
+### 第 4 步：在线全量验收 + `GLOBAL` 防手滑锁死
 
 ```powershell
 python scripts/clash_verge_setup.py verify `
   --expected-ip <LANDING_IP> `
   --node-prefix "🇺🇸 US-Static" `
-  --check-claude-api
+  --check-claude-api `
+  --check-geoip `
+  --lock-global
 ```
 
-### 第 5 步（可选）：开启 Windows 物理网卡防泄漏 Kill Switch
+### 第 5 步：Claude Code 卫生审计 & iPhone 小火箭同 IP 同步（可选）
+
+```powershell
+# 1. 审计 ~/.claude 是否有旧反代残留，并开启遥测/报错屏蔽（自动备份 settings.json）
+python scripts/clash_verge_setup.py claude-hygiene --apply-privacy
+
+# 2. 为 iPhone 小火箭生成同 IP 扫码二维码（需 pip install qrcode pillow）
+python scripts/clash_verge_setup.py shadowrocket-qr `
+  --static-proxy "<IP:PORT:USER:PASS>" `
+  --remark "US-Static-Claude" `
+  --out-png ".\clash-out\shadowrocket-qr.png"
+```
+
+### 第 6 步（可选）：开启 Windows 物理网卡防泄漏 Kill Switch
 
 ```powershell
 # 开启规则（若非交互终端无法弹出 UAC，会自动在 clash-out 生成可双击的 Enable/Disable-KillSwitch.bat）
@@ -133,11 +152,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/manage_windows_kills
 
 ## 五、用户常见问题速查（FAQ）
 
-1. **没开 Clash / 重启电脑后会漏 IP 吗？影响平时上网吗？**
-   - Windows 防火墙规则与 Clash TUN 开关重启后均持久化保留。没开 Clash 时，国内上网与局域网完全正常，但发往 Claude 官方 IP 段（`160.79.104.0/21`、`2607:6bc0::/32`）的流量会被物理网卡防火墙直接阻断，不会暴露本机 IP。
-   - 注意：不要在关闭 Clash 时开启其他 VPN 客户端（如 `iKuuuVPN` 等）访问 Claude；改插网线等新物理网卡后请重新执行一次 Kill Switch。
-2. **订阅到期换新机场，或在主分组切换其他地区节点会影响 Claude 吗？**
-   - 不会。规则写在全局扩展脚本 `Script.js` 中，换新订阅会自动继承；只要保持 **规则（Rule）模式**（不要切到 `Global`），主分组切任何国家节点都不会影响 `🤖 Claude`。
-3. **怎么验证网页版与 Claude Code 的真实出口 IP？**
-   - 访问 `https://claude.ai/cdn-cgi/trace` 与 `https://api.anthropic.com/cdn-cgi/trace`，核对 `ip=<你的静态 IP>`；不要用普通查 IP 网站首页在规则模式下误判。
-4. **安全说明**：本仓库不包含任何个人真实 IP、密码、UUID、私钥或私人机场订阅，可安全分享或纳入版本管理。
+1. **没开 Clash / 重启电脑后会漏 IP 吗？为什么防火墙知道我没开 Clash？**
+   - 防火墙无需“检测”Clash 进程：未开 Clash 时发往 `160.79.104.0/21` 与 `2607:6bc0::/32` 的明文目标数据包会在物理网卡门口被当场截断；开启 Clash TUN 后流量加密改走中转服务器，物理网卡正常放行，且不影响国内上网、局域网与虚拟机。
+   - Windows 防火墙规则与 Clash TUN 开关重启后均自动持久化生效；但不要在关闭 Clash 时开启其他 VPN 访问 Claude，改插网线等新物理网卡后请重新执行一次 Kill Switch。
+2. **其他境外网站（Google / YouTube）会走我的美国静态 IP 吗？**
+   - 不会。在 **规则（Rule）模式**下，只有 Claude 相关 31 条置顶规则走 `🤖 Claude`，其余境外流量走机场默认分组；执行 `lock-global` 后即使手滑点到「全局模式」也不会泄漏机场 IP。
+3. **订阅到期换新机场，或在主分组切换其他地区节点会影响 Claude 吗？**
+   - 不会。规则写在全局扩展脚本 `Script.js` 中，换新订阅会自动继承；只要保持 **规则（Rule）模式**，主分组切任何国家节点都不会影响 `🤖 Claude`。
+4. **怎么验证网页版与 Claude Code 的真实出口 IP？第三方检测站闪一下中文有问题吗？**
+   - 访问 `https://claude.ai/cdn-cgi/trace` 与 `https://api.anthropic.com/cdn-cgi/trace`，核对 `ip=<你的静态 IP>`；第三方检测站首页在规则模式下会显示机场节点，刷新瞬间先闪中文再变英文只是前端异步渲染现象，不是 IP 泄漏。
+5. **需要指纹浏览器或 Claude 桌面端吗？其他浏览器登录有风险吗？**
+   - 个人单号在系统级 TUN 下不需要单独给各浏览器配代理，也不必装重型 Claude 桌面端；确保目标浏览器干净无旧封号 Cookie 和代理插件即可，通常无需付费指纹浏览器。
+6. **安全说明**：本仓库不包含任何个人真实 IP、密码、UUID、私钥或私人机场订阅，可安全分享或纳入版本管理。
